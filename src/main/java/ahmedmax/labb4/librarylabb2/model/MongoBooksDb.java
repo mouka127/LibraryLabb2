@@ -7,33 +7,24 @@ import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.MongoClientSettings;
 import com.mongodb.ConnectionString;
+import com.mongodb.client.result.UpdateResult;
 import org.bson.Document;
 
+import javax.print.Doc;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
 import static com.mongodb.client.model.Filters.*;
+import static com.mongodb.client.model.Sorts.descending;
 import static com.mongodb.client.model.Updates.*;
 
-/**
- * MongoDB implementation av BooksDbInterface
- *
- * Collections struktur:
- * - books: bookId, title, isbn, publisher, rating, authorIds[], genreIds[]
- * - authors: authorId (inte _id!), name, age, nationality
- * - genres: genreId (inte _id!), name
- * - counters: _id (string), sequence_value
- */
 public class MongoBooksDb implements BooksDbInterface {
 
     private MongoClient mongoClient;
     private MongoDatabase database;
-
     private MongoCollection<Document> booksCollection;
-    private MongoCollection<Document> authorsCollection;
-    private MongoCollection<Document> genresCollection;
     private MongoCollection<Document> countersCollection;
 
     private static final String DATABASE_NAME = "librarydb";
@@ -44,17 +35,9 @@ public class MongoBooksDb implements BooksDbInterface {
         try {
             mongoClient = MongoClients.create(CONNECTION_STRING);
             database = mongoClient.getDatabase(DATABASE_NAME);
-
             booksCollection = database.getCollection("books");
-            authorsCollection = database.getCollection("authors");
-            genresCollection = database.getCollection("genres");
             countersCollection = database.getCollection("counters");
-
-            database.listCollectionNames().first();
-
-            System.out.println("✓ Connected to MongoDB: " + DATABASE_NAME);
             return true;
-
         } catch (Exception e) {
             throw new ConnectionException("Failed to connect: " + e.getMessage());
         }
@@ -65,23 +48,23 @@ public class MongoBooksDb implements BooksDbInterface {
         try {
             if (mongoClient != null) {
                 mongoClient.close();
-                System.out.println("✓ Disconnected from MongoDB");
             }
         } catch (Exception e) {
             throw new ConnectionException("Failed to disconnect: " + e.getMessage());
         }
     }
 
+
     @Override
     public List<Book> findByTitle(String title) throws SelectException {
         try {
-            Pattern pattern = Pattern.compile(title, Pattern.CASE_INSENSITIVE);
+            String searchTitle = Pattern.quote(title.trim());
+            Pattern pattern = Pattern.compile("^" + searchTitle, Pattern.CASE_INSENSITIVE);
             List<Document> docs = booksCollection
                     .find(regex("title", pattern))
+                    .sort(descending("rating"))
                     .into(new ArrayList<>());
-
             return convertDocumentsToBooks(docs);
-
         } catch (Exception e) {
             throw new SelectException("Error finding by title: " + e.getMessage());
         }
@@ -91,23 +74,11 @@ public class MongoBooksDb implements BooksDbInterface {
     public List<Book> findByAuthor(String name) throws SelectException {
         try {
             Pattern pattern = Pattern.compile(name, Pattern.CASE_INSENSITIVE);
-            List<Document> authorDocs = authorsCollection
-                    .find(regex("name", pattern))
+            List<Document> docs = booksCollection
+                    .find(regex("authors.name", pattern))
+                    .sort(descending("rating"))
                     .into(new ArrayList<>());
-
-            List<Book> result = new ArrayList<>();
-
-            for (Document authorDoc : authorDocs) {
-                int authorId = authorDoc.getInteger("authorId");  // OBS: authorId inte _id
-                List<Document> bookDocs = booksCollection
-                        .find(eq("authorIds", authorId))
-                        .into(new ArrayList<>());
-
-                result.addAll(convertDocumentsToBooks(bookDocs));
-            }
-
-            return result;
-
+            return convertDocumentsToBooks(docs);
         } catch (Exception e) {
             throw new SelectException("Error finding by author: " + e.getMessage());
         }
@@ -118,10 +89,9 @@ public class MongoBooksDb implements BooksDbInterface {
         try {
             List<Document> docs = booksCollection
                     .find(eq("isbn", isbn))
+                    .sort(descending("rating"))
                     .into(new ArrayList<>());
-
             return convertDocumentsToBooks(docs);
-
         } catch (Exception e) {
             throw new SelectException("Error finding by ISBN: " + e.getMessage());
         }
@@ -131,23 +101,11 @@ public class MongoBooksDb implements BooksDbInterface {
     public List<Book> findByGenre(String genre) throws SelectException {
         try {
             Pattern pattern = Pattern.compile(genre, Pattern.CASE_INSENSITIVE);
-            List<Document> genreDocs = genresCollection
-                    .find(regex("name", pattern))
+            List<Document> docs = booksCollection
+                    .find(regex("genres.name", pattern))
+                    .sort(descending("rating"))
                     .into(new ArrayList<>());
-
-            List<Book> result = new ArrayList<>();
-
-            for (Document genreDoc : genreDocs) {
-                int genreId = genreDoc.getInteger("genreId");  // OBS: genreId inte _id
-                List<Document> bookDocs = booksCollection
-                        .find(eq("genreIds", genreId))
-                        .into(new ArrayList<>());
-
-                result.addAll(convertDocumentsToBooks(bookDocs));
-            }
-
-            return result;
-
+            return convertDocumentsToBooks(docs);
         } catch (Exception e) {
             throw new SelectException("Error finding by genre: " + e.getMessage());
         }
@@ -158,62 +116,86 @@ public class MongoBooksDb implements BooksDbInterface {
         try {
             List<Document> docs = booksCollection
                     .find(gte("rating", minRating))
+                    .sort(descending("rating"))
                     .into(new ArrayList<>());
-
             return convertDocumentsToBooks(docs);
-
         } catch (Exception e) {
             throw new SelectException("Error finding by rating: " + e.getMessage());
         }
     }
 
+
     @Override
     public List<Author> getAllAuthors() throws SelectException {
         try {
-            List<Document> docs = authorsCollection.find().into(new ArrayList<>());
             List<Author> authors = new ArrayList<>();
+            List<Document> books = booksCollection.find().into(new ArrayList<>());
 
-            for (Document doc : docs) {
-                authors.add(new Author(
-                        doc.getInteger("authorId"),  // OBS: authorId inte _id
-                        doc.getString("name"),
-                        doc.getInteger("age", 0),
-                        doc.getString("nationality") != null ? doc.getString("nationality") : "Unknown"
-                ));
+            for (Document book : books) {
+                List<Document> authorDocs = book.getList("authors", Document.class);
+                if (authorDocs != null) {
+                    for (Document authorDoc : authorDocs) {
+                        int authorId = authorDoc.getInteger("authorId");
+                        boolean exists = false;
+                        for (Author existing : authors) {
+                            if (existing.getAuthorID() == authorId) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (!exists) {
+                            authors.add(new Author(
+                                    authorId,
+                                    authorDoc.getString("name"),
+                                    authorDoc.getInteger("age"),
+                                    authorDoc.getString("nationality")
+                            ));
+                        }
+                    }
+                }
             }
-
             return authors;
-
         } catch (Exception e) {
             throw new SelectException("Error getting all authors: " + e.getMessage());
         }
     }
 
     @Override
-    public List<String> getAllGenres() throws SelectException {
+    public List<Genre> getAllGenres() throws SelectException {
         try {
-            List<Document> docs = genresCollection.find().into(new ArrayList<>());
-            List<String> genres = new ArrayList<>();
+            List<Genre> genres = new ArrayList<>();
+            List<Document> books = booksCollection.find().into(new ArrayList<>());
 
-            for (Document doc : docs) {
-                genres.add(doc.getString("name"));
+            for (Document book : books) {
+                List<Document> genreDocs = book.getList("genres", Document.class);
+                if (genreDocs != null) {
+                    for (Document genreDoc : genreDocs){
+                        int genreId = genreDoc.getInteger("genreId");
+                        String name = genreDoc.getString("name");
+
+                        boolean exists = false;
+                        for (Genre existing : genres){
+                            if (existing.getGenreId() == genreId) {
+                                exists = true;
+                                break;
+                            }
+                            if (existing.getName().equalsIgnoreCase(name)) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (!exists){
+                            Genre genre = new Genre();
+                            genre.setGenreId(genreId);
+                            genre.setName(name);
+                            genres.add(genre);
+                        }
+                    }
+                }
             }
-
             return genres;
-
         } catch (Exception e) {
             throw new SelectException("Error getting all genres: " + e.getMessage());
-        }
-    }
-
-    @Override
-    public int getGenreId(String name) throws SelectException {
-        try {
-            Document doc = genresCollection.find(eq("name", name)).first();
-            return doc != null ? doc.getInteger("genreId") : -1;  // OBS: genreId inte _id
-
-        } catch (Exception e) {
-            throw new SelectException("Error getting genre ID: " + e.getMessage());
         }
     }
 
@@ -221,59 +203,103 @@ public class MongoBooksDb implements BooksDbInterface {
     public List<Author> getAuthorsForBook(int bookId) throws SelectException {
         try {
             Document bookDoc = booksCollection.find(eq("bookId", bookId)).first();
-
-            if (bookDoc == null) {
-                return new ArrayList<>();
-            }
-
-            List<Integer> authorIds = bookDoc.getList("authorIds", Integer.class);
-            if (authorIds == null || authorIds.isEmpty()) {
-                return new ArrayList<>();
-            }
-
             List<Author> authors = new ArrayList<>();
 
-            for (Integer authorId : authorIds) {
-                Document authorDoc = authorsCollection.find(eq("authorId", authorId)).first();  // OBS: authorId
-
-                if (authorDoc != null) {
-                    authors.add(new Author(
-                            authorDoc.getInteger("authorId"),
-                            authorDoc.getString("name"),
-                            authorDoc.getInteger("age", 0),
-                            authorDoc.getString("nationality") != null ?
-                                    authorDoc.getString("nationality") : "Unknown"
-                    ));
+            if (bookDoc != null) {
+                List<Document> authorDocs = bookDoc.getList("authors", Document.class);
+                if (authorDocs != null) {
+                    for (Document authorDoc : authorDocs) {
+                        authors.add(new Author(
+                                authorDoc.getInteger("authorId"),
+                                authorDoc.getString("name"),
+                                authorDoc.getInteger("age"),
+                                authorDoc.getString("nationality")
+                        ));
+                    }
                 }
             }
-
             return authors;
-
         } catch (Exception e) {
             throw new SelectException("Error getting authors for book: " + e.getMessage());
         }
     }
 
     @Override
-    public boolean addBook(Book book, List<Integer> authorIds, List<Integer> genreIds) throws SelectException {
+    public int getGenreId(String name) throws SelectException {
         try {
+            if (name == null || name.trim().isEmpty()) {
+                return 0;
+            }
 
-            int bookId = getNextSequence("book_id");
-            book.setBookId(bookId);
-            List<Integer> finalGenreIds = genreIds;
+            String normalizedName = name.trim();
 
-            if ((genreIds == null || genreIds.isEmpty()) && !book.getGenres().isEmpty()) {
-                finalGenreIds = new ArrayList<>();
-                for (String genreName : book.getGenres()) {
-                    int genreId = getGenreId(genreName);
-                    if (genreId != -1) {
-                        finalGenreIds.add(genreId);
+            // Sök efter genren i alla böcker
+            List<Document> books = booksCollection.find().into(new ArrayList<>());
+
+            for (Document book : books) {
+                List<Document> genreDocs = book.getList("genres", Document.class);
+                if (genreDocs != null) {
+                    for (Document genreDoc : genreDocs) {
+                        if (genreDoc.getString("name").equalsIgnoreCase(normalizedName)) {
+                            return genreDoc.getInteger("genreId");
+                        }
                     }
                 }
             }
+            throw new SelectException("Genre '" + name + "' finns inte i systemet");
 
-            if (finalGenreIds == null || finalGenreIds.isEmpty()) {
-                throw new SelectException("Book must have at least one genre");
+        } catch (Exception e) {
+            throw new SelectException("Error getting genre ID: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public boolean addBook(Book book, List<Integer> authorIds, List<Genre> selectedGenres) throws SelectException {
+        try {
+            int bookId = getNextSequence("book_id");
+            book.setBookId(bookId);
+
+            List<Author> allAuthors = getAllAuthors();
+            List<Document> authors = new ArrayList<>();
+
+            for (Integer authorId : authorIds) {
+                boolean authorFound = false;
+                for (Author author : allAuthors) {
+                    if (author.getAuthorID() == authorId) {
+                        authors.add(new Document()
+                                .append("authorId", authorId)
+                                .append("name", author.getName())
+                                .append("age", author.getAge())
+                                .append("nationality", author.getNationality()));
+                        authorFound = true;
+                        break;
+                    }
+                }
+
+                if (!authorFound) {
+                    throw new SelectException("Författare med ID " + authorId + " finns inte i systemet");
+                }
+            }
+
+            List<Genre> allGenres = getAllGenres();
+            List<Document> genreDocs = new ArrayList<>();
+
+            for (Genre selectedGenre : selectedGenres) {
+                boolean genreFound = false;
+                for (Genre existingGenre : allGenres) {
+                    if (existingGenre.getName().equalsIgnoreCase(selectedGenre.getName())) {
+                        genreDocs.add(new Document()
+                                .append("genreId", existingGenre.getGenreId())
+                                .append("name", existingGenre.getName()));
+                        selectedGenre.setGenreId(existingGenre.getGenreId());
+                        genreFound = true;
+                        break;
+                    }
+                }
+
+                if (!genreFound) {
+                    throw new SelectException("Genren '" + selectedGenre.getName() + "' finns inte i systemet");
+                }
             }
 
             Document bookDoc = new Document()
@@ -282,66 +308,39 @@ public class MongoBooksDb implements BooksDbInterface {
                     .append("isbn", book.getIsbn())
                     .append("publisher", book.getPublisher())
                     .append("rating", book.getRating())
-                    .append("authorIds", authorIds)
-                    .append("genreIds", finalGenreIds);
+                    .append("authors", authors)
+                    .append("genres", genreDocs);
 
             booksCollection.insertOne(bookDoc);
-
+            System.out.println("DEBUG: Book added with existing genres: " + selectedGenres);
             return true;
-
         } catch (Exception e) {
             throw new SelectException("Error adding book: " + e.getMessage());
         }
     }
 
+
     @Override
-    public boolean rateBook(int bookId, int rating) throws SelectException {
+    public boolean rateBook(int bookId, double rating) throws SelectException { // Ändra till double
         try {
-            if (rating < 1 || rating > 5) {
-                throw new SelectException("Rating must be between 1 and 5");
+            if (rating < 1.0 || rating > 5.0) { // Ändra till double
+                throw new SQLException("Rating must be between 1.0 and 5.0");
             }
 
-            booksCollection.updateOne(
+            UpdateResult result = booksCollection.updateOne(
                     eq("bookId", bookId),
-                    set("rating", (double) rating)
+                    set("rating", rating) // Sparar direkt som double
             );
 
-            return true;
+            System.out.println("DEBUG: Rating book " + bookId + " with rating " + rating +
+                    ", modified count: " + result.getModifiedCount());
 
+            return result.getModifiedCount() > 0;
         } catch (Exception e) {
             throw new SelectException("Error rating book: " + e.getMessage());
         }
     }
 
-    @Override
-    public boolean addBookWithNewAuthors(Book book, List<String> authorNames, List<Integer> genreIds) throws SelectException {
-        try {
-            List<Integer> authorIds = new ArrayList<>();
-
-            for (String authorName : authorNames) {
-                Document existingAuthor = authorsCollection.find(eq("name", authorName)).first();
-
-                if (existingAuthor != null) {
-                    authorIds.add(existingAuthor.getInteger("authorId"));
-                } else {
-                    int authorId = getNextSequence("author_id");
-                    Document newAuthor = new Document()
-                            .append("authorId", authorId)  // OBS: authorId inte _id
-                            .append("name", authorName)
-                            .append("age", 0)
-                            .append("nationality", "Unknown");
-
-                    authorsCollection.insertOne(newAuthor);
-                    authorIds.add(authorId);
-                }
-            }
-
-            return addBook(book, authorIds, genreIds);
-
-        } catch (Exception e) {
-            throw new SelectException("Error adding book with new authors: " + e.getMessage());
-        }
-    }
 
     private int getNextSequence(String counterName) {
         FindOneAndUpdateOptions options = new FindOneAndUpdateOptions()
@@ -354,7 +353,6 @@ public class MongoBooksDb implements BooksDbInterface {
         );
 
         if (counter == null) {
-            // Om counter inte finns, skapa den
             Document newCounter = new Document()
                     .append("_id", counterName)
                     .append("sequence_value", 1);
@@ -371,7 +369,6 @@ public class MongoBooksDb implements BooksDbInterface {
         for (Document doc : docs) {
             try {
                 Book book = new Book();
-
                 book.setBookId(doc.getInteger("bookId"));
                 book.setTitle(doc.getString("title"));
                 book.setIsbn(doc.getString("isbn"));
@@ -386,40 +383,34 @@ public class MongoBooksDb implements BooksDbInterface {
                     book.setRating(0.0);
                 }
 
-                List<Integer> authorIds = doc.getList("authorIds", Integer.class);
-                if (authorIds != null) {
-                    for (Integer authorId : authorIds) {
-                        Document authorDoc = authorsCollection.find(eq("authorId", authorId)).first();  // OBS: authorId
-                        if (authorDoc != null) {
-                            Author author = new Author(
-                                    authorDoc.getInteger("authorId"),
-                                    authorDoc.getString("name"),
-                                    authorDoc.getInteger("age", 0),
-                                    authorDoc.getString("nationality") != null ?
-                                            authorDoc.getString("nationality") : "Unknown"
-                            );
-                            book.addAuthor(author);
-                        }
+                List<Document> authorDocs = doc.getList("authors", Document.class);
+                if (authorDocs != null) {
+                    for (Document authorDoc : authorDocs) {
+                        Author author = new Author(
+                                authorDoc.getInteger("authorId"),
+                                authorDoc.getString("name"),
+                                authorDoc.getInteger("age"),
+                                authorDoc.getString("nationality")
+                        );
+                        book.addAuthor(author);
                     }
                 }
 
-                List<Integer> genreIds = doc.getList("genreIds", Integer.class);
-                if (genreIds != null) {
-                    for (Integer genreId : genreIds) {
-                        Document genreDoc = genresCollection.find(eq("genreId", genreId)).first();  // OBS: genreId
-                        if (genreDoc != null) {
-                            book.addGenre(genreDoc.getString("name"));
-                        }
+                List<Document> genreDocs = doc.getList("genres", Document.class);
+                if (genreDocs != null) {
+                    for (Document genreDoc : genreDocs) {
+                       Genre genre = new Genre();
+                       genre.setGenreId(genreDoc.getInteger("genreId"));
+                       genre.setName(genreDoc.getString("name"));
+                       book.addGenre(genre);
                     }
                 }
 
                 books.add(book);
-
             } catch (Exception e) {
-                System.err.println("Error converting document: " + e.getMessage());
+                e.printStackTrace();
             }
         }
-
         return books;
     }
 }

@@ -2,7 +2,9 @@ package ahmedmax.labb4.librarylabb2.view;
 
 import ahmedmax.labb4.librarylabb2.model.Author;
 import ahmedmax.labb4.librarylabb2.model.Book;
+import ahmedmax.labb4.librarylabb2.model.Genre;
 import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
@@ -12,7 +14,13 @@ import java.util.List;
 
 public class AddBookDialog extends Dialog<Void> {
 
-    public AddBookDialog(LibController controller, Runnable onSuccess){
+    private ObservableList<Author> authorsList;
+    private ObservableList<Genre> genresList;
+
+    public AddBookDialog(LibController controller, ObservableList<Author> authors, ObservableList<Genre> genres){
+        this.authorsList = authors;
+        this.genresList = genres;
+
         setTitle("Lägg till ny bok");
         setHeaderText("Fyll i om den nya boken");
 
@@ -28,24 +36,12 @@ public class AddBookDialog extends Dialog<Void> {
         ListView<Author> authorListView = new ListView<>();
         authorListView.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         authorListView.setPrefHeight(100);
+        authorListView.setItems(authorsList);
 
-        ListView<String> genreListView = new ListView<>();
+        ListView<Genre> genreListView = new ListView<>();
         genreListView.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         genreListView.setPrefHeight(100);
-
-        controller.getAllAuthors(
-                authors -> {
-                    authorListView.setItems(FXCollections.observableArrayList(authors));
-                },
-                err -> showError("Kunde inte hämta författare: " + err.getMessage())
-        );
-
-        controller.getAllGenres(
-                genres -> {
-                    genreListView.setItems(FXCollections.observableArrayList(genres));
-                },
-                err -> showError("Kunde inte hämta genrer: " + err.getMessage())
-        );
+        genreListView.setItems(genresList);
 
         GridPane grid = new GridPane();
         grid.setHgap(10);
@@ -67,13 +63,11 @@ public class AddBookDialog extends Dialog<Void> {
                 String isbn = isbnField.getText().trim();
                 String publisher = publisherField.getText().trim();
 
-                // Validera input
                 if (title.isEmpty() || isbn.isEmpty()){
                     showError("Du måste ange både titel och ISBN");
                     return null;
                 }
 
-                // Hämta valda författar-IDs
                 List<Integer> authorIds = new ArrayList<>();
                 for (Author a : authorListView.getSelectionModel().getSelectedItems()){
                     authorIds.add(a.getAuthorID());
@@ -84,69 +78,20 @@ public class AddBookDialog extends Dialog<Void> {
                     return null;
                 }
 
-                // Hämta valda genrer (NAMN)
-                List<String> selectedGenreNames = new ArrayList<>(
+                List<Genre> selectedGenres = new ArrayList<>(
                         genreListView.getSelectionModel().getSelectedItems()
                 );
 
-                if (selectedGenreNames.isEmpty()) {
+                if (selectedGenres.isEmpty()) {
                     showError("Du måste välja minst en genre");
                     return null;
                 }
 
-                // DEBUG
-                System.out.println("DEBUG AddBookDialog: authorIds=" + authorIds);
-                System.out.println("DEBUG AddBookDialog: selectedGenreNames=" + selectedGenreNames);
-
-                // Skapa Book-objekt
                 Book newBook = new Book(isbn, title);
                 newBook.setPublisher(publisher);
                 newBook.setRating(0.0);
 
-                // Konvertera genre-namn till genre-IDs
-                List<Integer> genreIds = new ArrayList<>();
-
-                // Använd en counter för att vänta på alla genre ID-hämtningar
-                final int[] pendingGenres = {selectedGenreNames.size()};
-                final boolean[] hasError = {false};
-
-                for (String genreName : selectedGenreNames) {
-                    controller.getGenreId(genreName,
-                            genreId -> {
-                                if (genreId != -1) {
-                                    genreIds.add(genreId);
-                                    System.out.println("DEBUG: Genre '" + genreName + "' -> ID: " + genreId);
-                                } else {
-                                    System.err.println("ERROR: Genre not found: " + genreName);
-                                    hasError[0] = true;
-                                }
-
-                                pendingGenres[0]--;
-
-                                // När alla genre-IDs är hämtade, lägg till boken
-                                if (pendingGenres[0] == 0) {
-                                    if (hasError[0] || genreIds.isEmpty()) {
-                                        showError("Kunde inte hitta alla valda genrer");
-                                        return;
-                                    }
-
-                                    System.out.println("DEBUG: Final genreIds to send: " + genreIds);
-
-                                    // Nu har vi alla genre-IDs, lägg till boken
-                                    controller.addBook(newBook, authorIds, genreIds,
-                                            () -> {
-                                                showInfo("Boken tillagd!");
-                                                onSuccess.run();
-                                            },
-                                            err -> showError("Kunde inte lägga till bok: " + err.getMessage())
-                                    );
-                                }
-                            },
-                            err -> {
-                                showError("Kunde inte hämta genre-ID: " + err.getMessage());
-                            }
-                    );
-                }
+                controller.addBook(newBook, authorIds, selectedGenres);
             }
             return null;
         });
@@ -154,11 +99,6 @@ public class AddBookDialog extends Dialog<Void> {
 
     private void showError(String message){
         Alert alert = new Alert(Alert.AlertType.ERROR, message);
-        alert.showAndWait();
-    }
-
-    private void showInfo(String message){
-        Alert alert = new Alert(Alert.AlertType.INFORMATION, message);
         alert.showAndWait();
     }
 }

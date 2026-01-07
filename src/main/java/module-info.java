@@ -5,6 +5,7 @@ module ahmedmax.labb4.librarylabb2 {
     requires org.mongodb.bson;
     requires org.mongodb.driver.core;
     requires java.sql;
+    requires java.desktop;
 
     // Öppna model-paketet för JavaFX reflection
     opens ahmedmax.labb4.librarylabb2.model to javafx.base;

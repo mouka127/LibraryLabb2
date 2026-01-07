@@ -10,7 +10,7 @@ public class Book {
     private double rating;
     private String publisher;
     private List<Author> authors = new ArrayList<>();
-    private List<String> genres = new ArrayList<>();
+    private List<Genre> genres = new ArrayList<>();
 
     public Book() {}
 
@@ -37,14 +37,25 @@ public class Book {
     public List<Author> getAuthors() { return new ArrayList<>(authors); }
     public void addAuthor(Author author) { authors.add(author); }
 
-    public List<String> getGenres() { return new ArrayList<>(genres); }
-    public void addGenre(String genre) { genres.add(genre); }
+    public List<Genre> getGenres() { return new ArrayList<>(genres); }
+    public void addGenre(Genre genre) { genres.add(genre); }
 
     public String getAuthorAsString() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < authors.size(); i++) {
             sb.append(authors.get(i).getName());
             if (i < authors.size() - 1) {
+                sb.append(", ");
+            }
+        }
+        return sb.toString();
+    }
+
+    public String getGenresAsString() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < genres.size(); i++) {
+            sb.append(genres.get(i).getName());
+            if (i < genres.size() - 1) {
                 sb.append(", ");
             }
         }

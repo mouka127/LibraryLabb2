@@ -18,13 +18,12 @@ public interface BooksDbInterface {
     List<Book> findByRating(double minRating) throws SelectException;
 
     List<Author> getAllAuthors() throws SelectException;
-    List<String> getAllGenres() throws SelectException;
+    List<Genre> getAllGenres() throws SelectException;
 
     int getGenreId(String name) throws SelectException;
 
     List<Author> getAuthorsForBook(int bookId) throws SelectException;
 
-    boolean addBook(Book book, List<Integer> authorIds, List<Integer> genreIds) throws InsertException;
-    boolean rateBook(int bookId, int rating) throws InsertException;
-    boolean addBookWithNewAuthors(Book book, List<String> authorNames, List<Integer> genreIds) throws InsertException;
+    boolean addBook(Book book, List<Integer> authorIds, List<Genre> genreNames) throws InsertException;
+    boolean rateBook(int bookId, double rating) throws InsertException; // Ändra till double
 }
