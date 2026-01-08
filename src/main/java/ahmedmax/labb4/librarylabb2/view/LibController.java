@@ -146,7 +146,7 @@ public class LibController {
     }
 
     public void loadAuthorsAndGenresForDialog() {
-        Thread loadingThread = new Thread(new Runnable() {
+        Runnable task = new Runnable() {
             public void run() {
                 try {
                     List<Author> authors = booksDb.getAllAuthors();
@@ -167,9 +167,9 @@ public class LibController {
                     });
                 }
             }
-        });
-
-        loadingThread.start();
+        };
+        Thread worker = new Thread(task);
+        worker.start();
     }
 
     public void getAuthorsForBook(int bookId) {

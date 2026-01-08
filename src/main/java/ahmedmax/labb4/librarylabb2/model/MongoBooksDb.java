@@ -11,6 +11,7 @@ import com.mongodb.client.result.UpdateResult;
 import org.bson.Document;
 
 import javax.print.Doc;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,12 +29,24 @@ public class MongoBooksDb implements BooksDbInterface {
     private MongoCollection<Document> countersCollection;
 
     private static final String DATABASE_NAME = "librarydb";
-    private static final String CONNECTION_STRING = "mongodb://libraryAdmin:newStrongPassword123@localhost:27017/librarydb?authSource=admin";
+    private static final String CONNECTION_STRING = "mongodb://clientApp:clientPassword@localhost:27017/librarydb?authSource=admin";
 
+
+    /**
+     * Establishes connection to the database.
+     * @return true if connection successful
+     * @throws ConnectionException if connection fails
+     */
     @Override
     public boolean connect() throws ConnectionException {
         try {
-            mongoClient = MongoClients.create(CONNECTION_STRING);
+            ConnectionString connString = new ConnectionString(CONNECTION_STRING);
+
+            MongoClientSettings settings = MongoClientSettings.builder()
+                    .applyConnectionString(connString)
+                    .build();
+
+            mongoClient = MongoClients.create(settings);
             database = mongoClient.getDatabase(DATABASE_NAME);
             booksCollection = database.getCollection("books");
             countersCollection = database.getCollection("counters");
@@ -43,6 +56,10 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
+    /**
+     * Closes the database connection.
+     * @throws ConnectionException if disconnection fails
+     */
     @Override
     public void disconnect() throws ConnectionException {
         try {
@@ -54,7 +71,12 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
-
+    /**
+     * Searches for books by title using pattern matching.
+     * @param title the title to search for
+     * @return list of matching books
+     * @throws SelectException if query fails
+     */
     @Override
     public List<Book> findByTitle(String title) throws SelectException {
         try {
@@ -70,6 +92,12 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
+    /**
+     * Searches for books by author name
+     * @param name the author's name to search for
+     * @return list of books by the author
+     * @throws SelectException if query fails
+     */
     @Override
     public List<Book> findByAuthor(String name) throws SelectException {
         try {
@@ -84,6 +112,12 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
+    /**
+     * Searches for a book by ISBN
+     * @param isbn the ISBN to search for
+     * @return list containing the book
+     * @throws SelectException if query fails
+     */
     @Override
     public List<Book> findByIsbn(String isbn) throws SelectException {
         try {
@@ -97,6 +131,12 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
+    /**
+     * Searches for books by genre.
+     * @param genre the genre name to search for
+     * @return list of books in the genre
+     * @throws SelectException if query fails
+     */
     @Override
     public List<Book> findByGenre(String genre) throws SelectException {
         try {
@@ -111,6 +151,12 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
+    /**
+     * Searches for books with minimum rating.
+     * @param minRating the minimum rating
+     * @return list of books with rating >= minRating
+     * @throws SelectException if query fails
+     */
     @Override
     public List<Book> findByRating(double minRating) throws SelectException {
         try {
@@ -124,7 +170,11 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
-
+    /**
+     * Gets all authors from the database.
+     * @return list of all authors
+     * @throws SQLException if query fails
+     */
     @Override
     public List<Author> getAllAuthors() throws SelectException {
         try {
@@ -160,6 +210,11 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
+    /**
+     * Gets all genre names from the database.
+     * @return list of all genre names
+     * @throws SQLException if query fails
+     */
     @Override
     public List<Genre> getAllGenres() throws SelectException {
         try {
@@ -199,6 +254,12 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
+    /**
+     * Gets all authors for a specific book.
+     * @param bookId the book's ID
+     * @return list of authors for the book
+     * @throws SelectException if query fails
+     */
     @Override
     public List<Author> getAuthorsForBook(int bookId) throws SelectException {
         try {
@@ -224,35 +285,14 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
-    @Override
-    public int getGenreId(String name) throws SelectException {
-        try {
-            if (name == null || name.trim().isEmpty()) {
-                return 0;
-            }
-
-            String normalizedName = name.trim();
-
-            // Sök efter genren i alla böcker
-            List<Document> books = booksCollection.find().into(new ArrayList<>());
-
-            for (Document book : books) {
-                List<Document> genreDocs = book.getList("genres", Document.class);
-                if (genreDocs != null) {
-                    for (Document genreDoc : genreDocs) {
-                        if (genreDoc.getString("name").equalsIgnoreCase(normalizedName)) {
-                            return genreDoc.getInteger("genreId");
-                        }
-                    }
-                }
-            }
-            throw new SelectException("Genre '" + name + "' finns inte i systemet");
-
-        } catch (Exception e) {
-            throw new SelectException("Error getting genre ID: " + e.getMessage());
-        }
-    }
-
+    /**
+     * Adds a new book to the database.
+     * @param book the book to add
+     * @param authorIds list of author IDs for the book
+     * @param selectedGenres list of genre IDs for the book
+     * @return true if successful
+     * @throws SQLException if insert fails
+     */
     @Override
     public boolean addBook(Book book, List<Integer> authorIds, List<Genre> selectedGenres) throws SelectException {
         try {
@@ -319,17 +359,23 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
-
+    /**
+     * Rates a book by updating its rating.
+     * @param bookId the book's ID
+     * @param rating the new rating (1-5)
+     * @return true if update successful
+     * @throws SQLException if update fails
+     */
     @Override
-    public boolean rateBook(int bookId, double rating) throws SelectException { // Ändra till double
+    public boolean rateBook(int bookId, double rating) throws SelectException {
         try {
-            if (rating < 1.0 || rating > 5.0) { // Ändra till double
+            if (rating < 1.0 || rating > 5.0) {
                 throw new SQLException("Rating must be between 1.0 and 5.0");
             }
 
             UpdateResult result = booksCollection.updateOne(
                     eq("bookId", bookId),
-                    set("rating", rating) // Sparar direkt som double
+                    set("rating", rating)
             );
 
             System.out.println("DEBUG: Rating book " + bookId + " with rating " + rating +
@@ -341,7 +387,11 @@ public class MongoBooksDb implements BooksDbInterface {
         }
     }
 
-
+    /**
+     * Gets the next sequence from the counters collection and increments the counter with one
+     * @param counterName counter name from collection
+     * @return the value after update
+     */
     private int getNextSequence(String counterName) {
         FindOneAndUpdateOptions options = new FindOneAndUpdateOptions()
                 .returnDocument(ReturnDocument.AFTER);
@@ -363,6 +413,11 @@ public class MongoBooksDb implements BooksDbInterface {
         return counter.getInteger("sequence_value");
     }
 
+    /**
+     * Converts a document (row) in a collection to a book with values
+     * @param docs the documents in collection
+     * @return list of books
+     */
     private List<Book> convertDocumentsToBooks(List<Document> docs) {
         List<Book> books = new ArrayList<>();
 
@@ -408,7 +463,7 @@ public class MongoBooksDb implements BooksDbInterface {
 
                 books.add(book);
             } catch (Exception e) {
-                e.printStackTrace();
+                System.out.println(e.getMessage());
             }
         }
         return books;
