@@ -16,7 +16,6 @@ public class BooksPane extends VBox {
     private ObservableList<Author> allAuthors = FXCollections.observableArrayList();
     private ObservableList<Genre> allGenres = FXCollections.observableArrayList();
 
-    // Lägg till dessa variabler
     private boolean authorsAndGenresLoaded = false;
     private boolean dialogWaitingToShow = false;
 
@@ -201,7 +200,6 @@ public class BooksPane extends VBox {
         });
     }
 
-    // Lägg till dessa hjälpmetoder
     public void onAuthorsAndGenresLoaded() {
         authorsAndGenresLoaded = true;
         if (dialogWaitingToShow) {
@@ -238,10 +236,6 @@ public class BooksPane extends VBox {
         } else {
             showAlertAndWait("Inga författare hittades för denna bok.", Alert.AlertType.INFORMATION);
         }
-    }
-
-    public void handleGenreIdLoaded(int genreId, String name) {
-        System.out.println("Genre ID för " + name + ": " + genreId);
     }
 
     public String getSearchFieldText() {

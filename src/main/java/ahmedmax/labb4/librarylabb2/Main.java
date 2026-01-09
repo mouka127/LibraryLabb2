@@ -14,7 +14,7 @@ public class Main extends Application {
         BooksPane booksPane = new BooksPane(db);
 
         Scene scene = new Scene(booksPane, 800, 600);
-        stage.setTitle("Bibliotek - Labb1");
+        stage.setTitle("Bibliotek - Labb2");
         stage.setScene(scene);
 
         stage.setOnCloseRequest(event ->{
